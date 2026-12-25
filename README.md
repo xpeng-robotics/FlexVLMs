@@ -89,5 +89,3 @@ python -m inference.prepare_frames --data "$DATA" --media "$MEDIA" --frames ./fr
 python -m inference.infer --data "$DATA" --frames ./frames --model "$MODEL" --config "$CONFIG" --output "$CONFIG.jsonl"
 python -m eval.evaluate --data "$DATA" --config "$CONFIG" --predictions "$CONFIG.jsonl" --cache "./judgments/$CONFIG"
 ```
-
-The evaluator reports behavior and first-mention metrics. The [saved example](code/eval/examples/) uses a clip from [VRU-Accident](https://github.com/Kimyounggun99/VRU-Accident).
