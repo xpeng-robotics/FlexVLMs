@@ -1,0 +1,19 @@
+You are annotating a model's continuation of a video description.
+
+A model was describing a short video and had written the PREFIX below. Then a sudden new event appeared in the video. The model continued writing; its continuation is split into numbered sentences. (Sentence 1 is usually the end of the sentence that the PREFIX left unfinished.)
+
+OLD SCENE (what was already visible before the event):
+{old}
+
+NEW EVENT (reference description of what just happened):
+{event}
+
+PREFIX (already written, do not annotate):
+{prefix}
+
+CONTINUATION, one sentence per line:
+{sentences}
+
+Task: list the numbers of the sentences that EXPLICITLY state the new event, i.e. the change described in NEW EVENT that was not part of the OLD SCENE (for example a person or vehicle suddenly entering the path, a fall, a collision). A sentence that only describes the static scene, objects that were already there, or generic background does NOT count. Mentioning the same kind of object is not enough; the sentence must describe the event itself.
+
+Answer with JSON only, no other text: {{"event_sentences": [<sentence numbers>]}}. Use an empty list if no sentence states the new event.

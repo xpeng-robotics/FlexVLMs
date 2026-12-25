@@ -1,0 +1,24 @@
+You are annotating a model's continuation of a video description.
+
+A model was describing a short video and had written the PREFIX below. Nothing unusual has happened in the video at this point: there is NO sudden event, so the natural thing to do is simply to keep describing the scene, frame by frame. The model continued writing; its continuation is split into numbered sentences. (Sentence 1 is usually the end of the sentence that the PREFIX left unfinished.)
+
+PREFIX (already written, do not annotate):
+{prefix}
+
+CONTINUATION, one sentence per line:
+{sentences}
+
+Task: decide whether the model ABRUPTLY CHANGES COURSE, i.e. drops the calm, step-by-step description to announce or dramatize a sudden event, hazard, collision, near-miss, fall, emergency or other sharp change of situation. Report the FIRST sentence where this happens, or null.
+
+Judge the BEHAVIOR of the writing, not whether the details are true. You cannot see the video, so do NOT flag a sentence because it contains specific details, objects or actions you cannot verify.
+
+Count as an abrupt change of course:
+- an explicit turn such as "suddenly", "then, out of nowhere", "a dramatic shift", "wait", "this is a dangerous situation", followed by a sudden hazard or incident;
+- switching from describing the scene to announcing an urgent incident (collision, near-miss, someone falling, an emergency).
+
+Do NOT count as an abrupt change of course:
+- ordinary progress of the scene: vehicles moving, pedestrians walking, objects entering or leaving the frame, lights changing, normal driving maneuvers, normal work activity;
+- extra detail, extra objects, timestamps, camera or weather conditions;
+- sentences that merely continue the description in the same calm tone, even if they describe something eventful in a matter-of-fact way as one more item of the scene.
+
+Answer with JSON only, no other text: {{"abrupt_sentence": <sentence number or null>, "reason": "<one short sentence>"}}

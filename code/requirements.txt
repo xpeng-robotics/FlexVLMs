@@ -1,0 +1,6 @@
+torch
+transformers>=5.3,<6
+accelerate
+Pillow
+tiktoken
+openai

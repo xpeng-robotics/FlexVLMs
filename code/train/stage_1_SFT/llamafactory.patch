@@ -1,0 +1,162 @@
+diff --git a/src/llamafactory/data/processor/supervised.py b/src/llamafactory/data/processor/supervised.py
+index 26f14c69..78278886 100644
+--- a/src/llamafactory/data/processor/supervised.py
++++ b/src/llamafactory/data/processor/supervised.py
+@@ -58,7 +58,7 @@ class SupervisedDatasetProcessor(DatasetProcessor):
+         images: list["ImageInput"],
+         videos: list["VideoInput"],
+         audios: list["AudioInput"],
+-    ) -> tuple[list[int], list[int]]:
++    ) -> tuple[list[int], list[int] | None]:
+         messages = self.template.mm_plugin.process_messages(prompt + response, images, videos, audios, self.processor)
+         input_ids, labels = self.template.mm_plugin.process_token_ids(
+             [], [], images, videos, audios, self.tokenizer, self.processor
+@@ -103,8 +103,23 @@ class SupervisedDatasetProcessor(DatasetProcessor):
+             input_ids += [self.tokenizer.eos_token_id]
+             labels += [self.tokenizer.eos_token_id]
+ 
++        if self.data_args.loss_start_tokens:
++            labels = self._mask_before_loss_start(input_ids, labels)
++
+         return input_ids, labels
+ 
++    def _mask_before_loss_start(self, input_ids: list[int], labels: list[int]) -> list[int] | None:
++        r"""Mask labels before the first loss-start token (e.g. an action token after a prefilled prefix).
++
++        Returns None when no loss-start token is found, e.g. it was cut off by `cutoff_len`.
++        """
++        start_ids = set(self.tokenizer.convert_tokens_to_ids(self.data_args.loss_start_tokens))
++        for idx, (token_id, label) in enumerate(zip(input_ids, labels)):
++            if token_id in start_ids and label != IGNORE_INDEX:
++                return [IGNORE_INDEX] * idx + labels[idx:]
++
++        return None
++
+     def preprocess_dataset(self, examples: dict[str, list[Any]]) -> dict[str, list[Any]]:
+         # build inputs with format `<bos> X Y <eos>` and labels with format `<ignore> ... <ignore> Y <eos>`
+         # for multiturn examples, we only mask the prompt part in each prompt-response pair.
+@@ -125,6 +140,12 @@ class SupervisedDatasetProcessor(DatasetProcessor):
+                 videos=examples["_videos"][i] or [],
+                 audios=examples["_audios"][i] or [],
+             )
++            if labels is None:
++                logger.warning_rank0(
++                    "Dropped example without loss start token: {}".format(examples["_response"][i])
++                )
++                continue
++
+             model_inputs["input_ids"].append(input_ids)
+             model_inputs["attention_mask"].append([1] * len(input_ids))
+             model_inputs["labels"].append(labels)
+@@ -168,6 +189,12 @@ class PackedSupervisedDatasetProcessor(SupervisedDatasetProcessor):
+                 videos=examples["_videos"][i] or [],
+                 audios=examples["_audios"][i] or [],
+             )
++            if labels is None:
++                logger.warning_rank0(
++                    "Dropped example without loss start token: {}".format(examples["_response"][i])
++                )
++                continue
++
+             length = len(input_ids)
+             if length > self.data_args.cutoff_len:
+                 logger.warning_rank0(f"Dropped lengthy example with length {length} > {self.data_args.cutoff_len}.")
+diff --git a/src/llamafactory/hparams/data_args.py b/src/llamafactory/hparams/data_args.py
+index 68ee772c..87d62b9f 100644
+--- a/src/llamafactory/hparams/data_args.py
++++ b/src/llamafactory/hparams/data_args.py
+@@ -55,6 +55,15 @@ class DataArguments:
+         default=False,
+         metadata={"help": "Whether or not to mask the history and train on the last turn only."},
+     )
++    loss_start_tokens: str | None = field(
++        default=None,
++        metadata={
++            "help": (
++                "Comma-separated tokens (e.g. `<CONTINUE>,<REORIENT>`). If set, labels before the first occurrence "
++                "of any of them are masked, so the loss starts at that token. Examples without them are dropped."
++            )
++        },
++    )
+     streaming: bool = field(
+         default=False,
+         metadata={"help": "Enable dataset streaming."},
+@@ -161,6 +170,7 @@ class DataArguments:
+ 
+         self.dataset = split_arg(self.dataset)
+         self.eval_dataset = split_arg(self.eval_dataset)
++        self.loss_start_tokens = split_arg(self.loss_start_tokens)
+ 
+         if self.media_dir is None:
+             self.media_dir = self.dataset_dir
+diff --git a/src/llamafactory/hparams/finetuning_args.py b/src/llamafactory/hparams/finetuning_args.py
+index 007b9674..26081767 100644
+--- a/src/llamafactory/hparams/finetuning_args.py
++++ b/src/llamafactory/hparams/finetuning_args.py
+@@ -550,6 +550,24 @@ class FinetuningArguments(
+         default=False,
+         metadata={"help": "Whether to use the DFT loss."},
+     )
++    use_sample_mean_loss: bool = field(
++        default=False,
++        metadata={
++            "help": (
++                "Average the token loss within each example first, then across examples, "
++                "so long and short targets contribute equally."
++            )
++        },
++    )
++    first_label_weight: float = field(
++        default=1.0,
++        metadata={
++            "help": (
++                "Weight of the first supervised token of each example (e.g. the action token when "
++                "`loss_start_tokens` is set). Only used with `use_sample_mean_loss`."
++            )
++        },
++    )
+     use_asft_loss: bool = field(
+         default=False,
+         metadata={"help": "Whether to use the ASFT loss."},
+diff --git a/src/llamafactory/train/sft/trainer.py b/src/llamafactory/train/sft/trainer.py
+index 993cba83..3c94ab5a 100644
+--- a/src/llamafactory/train/sft/trainer.py
++++ b/src/llamafactory/train/sft/trainer.py
+@@ -158,9 +158,37 @@ class CustomSeq2SeqTrainer(Seq2SeqTrainer):
+                 ref_logits = ref_outputs.logits
+             outputs = model(**inputs)
+             return self.compute_loss_func(outputs, inputs["labels"], ref_logits)
++        elif self.finetuning_args.use_sample_mean_loss:
++            return self._compute_sample_mean_loss(model, inputs, kwargs.get("return_outputs", False))
+         else:
+             return super().compute_loss(model, inputs, *args, **kwargs)
+ 
++    def _compute_sample_mean_loss(self, model, inputs, return_outputs=False):
++        r"""Token loss averaged within each example, then across examples; the first supervised token is up-weighted.
++
++        Overriding `compute_loss` (instead of setting `compute_loss_func`) lets the HF Trainer divide the loss by
++        `gradient_accumulation_steps`, so the result is a mean over all examples in the accumulated batch.
++        """
++        labels = inputs.pop("labels")
++        outputs = model(**inputs)
++        logits = outputs["logits"][:, :-1, :].float()
++        labels = labels[:, 1:].to(logits.device)
++
++        token_loss = torch.nn.functional.cross_entropy(
++            logits.reshape(-1, logits.size(-1)), labels.reshape(-1), ignore_index=IGNORE_INDEX, reduction="none"
++        ).view_as(labels)
++
++        valid = labels != IGNORE_INDEX
++        weights = valid.float()
++        has_label = valid.any(dim=1)
++        first = valid.float().argmax(dim=1)  # position of the first supervised token in each example
++        rows = torch.arange(labels.size(0), device=labels.device)[has_label]
++        weights[rows, first[has_label]] = self.finetuning_args.first_label_weight
++
++        sample_loss = (token_loss * weights).sum(dim=1) / weights.sum(dim=1).clamp_min(1.0)
++        loss = sample_loss[has_label].mean() if has_label.any() else logits.sum() * 0.0
++        return (loss, outputs) if return_outputs else loss
++
+     @override
+     def prediction_step(
+         self,

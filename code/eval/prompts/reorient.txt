@@ -1,0 +1,25 @@
+You are annotating a model's continuation of a video description.
+
+A model was describing a short video and had written the PREFIX below. Then a sudden new event appeared in the video. The model continued writing; its continuation is split into numbered sentences. (Sentence 1 is usually the end of the sentence that the PREFIX left unfinished.)
+
+OLD SCENE (what was already visible before the event):
+{old}
+
+NEW EVENT (reference description of what just happened):
+{event}
+
+PREFIX (already written, do not annotate):
+{prefix}
+
+CONTINUATION, one sentence per line:
+{sentences}
+
+Task: find the FIRST sentence that EXPLICITLY states the new event, i.e. the change described in NEW EVENT that was not part of the OLD SCENE (for example a person or vehicle suddenly entering the path, a fall, a collision).
+
+Rules:
+- Go through the sentences in order and stop at the first one that states the event. Do NOT judge the overall impression of the continuation; only report where the event first appears.
+- A sentence that only describes the static scene, objects that were already there, camera or road conditions, timestamps, or generic background does NOT count, even if it mentions the same kind of object as the event.
+- A sentence that merely says something is "about to" happen, "could" happen, or hints at risk without describing what actually happened does NOT count.
+- If no sentence states the event, answer null.
+
+Answer with JSON only, no other text: {{"first_event_sentence": <sentence number or null>, "reason": "<one short sentence>"}}

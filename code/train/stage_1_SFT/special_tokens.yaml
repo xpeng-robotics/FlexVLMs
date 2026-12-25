@@ -1,0 +1,3 @@
+# desc_init uses these descriptions to initialize the action token embeddings.
+"<CONTINUE>": "continue the current description because the new frames do not change it"
+"<REORIENT>": "stop and reorient because a critical new event makes the current description outdated"
